@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Unhinj Pi installer — Pi 3 / 4 / 5 (self-hosted, no baked image).
+# Unhinj Pi installer — Pi 4 / 5 (self-hosted, no baked image).
 #
 # Prereq: a freshly flashed 64-bit Raspberry Pi OS (Lite) on SD or USB,
 # booted, with internet access. From the Pi's console/SSH:
@@ -9,7 +9,7 @@
 #   sudo bash install.sh
 #
 # What it does (idempotent, one shot):
-#   1. detects the board (Pi 3/4/5; RAM decides LiveKit/swap at provisioning)
+#   1. detects the board (Pi 4/5 required; Pi 3 is refused — too little RAM)
 #   2. installs OS deps (PostgreSQL, Caddy, tooling)
 #   3. downloads the sha256-verified payload and unpacks it to /opt/unhinj
 #   4. creates the `unhinj` console account (random password, printed once)
@@ -19,8 +19,7 @@
 #
 # Afterwards: sign in on the web (https://<pi-LAN-IP>, internal-CA warning is
 # expected) with your Unhinj account. The box renames itself to <username>-pi
-# on that first sign-in. Low-RAM boards (Pi 3-class) skip LiveKit and get a
-# 1 GB swapfile automatically.
+# on that first sign-in.
 # =============================================================================
 set -euo pipefail
 
@@ -38,20 +37,21 @@ IDENTITY_TOKEN="pi-online"
     exit 1
 }
 
-# One payload fits every Pi (3/4/5, arm64); the board's RAM decides what the
-# stack runs: <2 GB boards skip LiveKit and get a 1 GB swapfile (handled by
-# first-boot provisioning). Detect and report the model so the log says what
-# this box actually is.
+# One arm64 payload fits every supported Pi. Supported boards are Pi 4 /
+# Pi 5 (>= 2 GB RAM) — leaner boards (Pi 3, Pi 4 1 GB) crater under the
+# stack, so refuse them BEFORE touching the system.
 echo "== detecting board"
 model="$(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo unknown)"
 case "$model" in
+    *"Pi 3"*) echo "unsupported: '$model' — Unhinj requires a Pi 4 or Pi 5"; exit 1 ;;
     *Raspberry*Pi*) echo "board: $model" ;;
     *) echo "WARNING: '$model' is not a Raspberry Pi — continuing anyway" ;;
 esac
 mem_mb=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 ))
 echo "RAM: ${mem_mb} MB"
 if [ "$mem_mb" -lt 2000 ]; then
-    echo "low-RAM board: LiveKit will be disabled and a 1 GB swapfile added during provisioning"
+    echo "unsupported: ${mem_mb} MB RAM — Unhinj needs >= 2 GB (Pi 4 / Pi 5)"
+    exit 1
 fi
 
 echo "== installing OS dependencies"
