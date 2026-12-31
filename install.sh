@@ -9,12 +9,13 @@
 #   sudo bash install.sh
 #
 # What it does (idempotent, one shot):
-#   1. installs OS deps (PostgreSQL, Caddy, tooling)
-#   2. downloads the sha256-verified payload and unpacks it to /opt/unhinj
-#   3. creates the `unhinj` console account (random password, printed once)
+#   1. detects the board (Pi 3/4/5; RAM decides LiveKit/swap at provisioning)
+#   2. installs OS deps (PostgreSQL, Caddy, tooling)
+#   3. downloads the sha256-verified payload and unpacks it to /opt/unhinj
+#   4. creates the `unhinj` console account (random password, printed once)
 #      and LOCKS OUT the original account (pi / whoever ran the install)
-#   4. seeds federated login against the hub relay (id.unhinj.com, Unhinj ID)
-#   5. runs provisioning (secrets, schema, TLS, stack start)
+#   5. seeds federated login against the hub relay (id.unhinj.com, Unhinj ID)
+#   6. runs provisioning (secrets, schema, TLS, stack start)
 #
 # Afterwards: sign in on the web (https://<pi-LAN-IP>, internal-CA warning is
 # expected) with your Unhinj account. The box renames itself to <username>-pi
@@ -36,6 +37,22 @@ IDENTITY_TOKEN="pi-online"
     echo "Re-flash the 64-bit Lite image and run again."
     exit 1
 }
+
+# One payload fits every Pi (3/4/5, arm64); the board's RAM decides what the
+# stack runs: <2 GB boards skip LiveKit and get a 1 GB swapfile (handled by
+# first-boot provisioning). Detect and report the model so the log says what
+# this box actually is.
+echo "== detecting board"
+model="$(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo unknown)"
+case "$model" in
+    *Raspberry*Pi*) echo "board: $model" ;;
+    *) echo "WARNING: '$model' is not a Raspberry Pi — continuing anyway" ;;
+esac
+mem_mb=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 ))
+echo "RAM: ${mem_mb} MB"
+if [ "$mem_mb" -lt 2000 ]; then
+    echo "low-RAM board: LiveKit will be disabled and a 1 GB swapfile added during provisioning"
+fi
 
 echo "== installing OS dependencies"
 export DEBIAN_FRONTEND=noninteractive
